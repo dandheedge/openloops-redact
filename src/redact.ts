@@ -37,7 +37,7 @@ function compile(patterns: readonly RedactionPattern[]): CompiledPattern[] {
 function redactWithPattern(
     text: string,
     compiled: CompiledPattern,
-    replacement: Replacement,
+    replacement: Replacement | undefined,
 ): string {
     const { pattern, regex } = compiled;
     regex.lastIndex = 0;
@@ -54,39 +54,41 @@ function redactWithPattern(
     return out + text.slice(last);
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    if (typeof value !== 'object' || value === null) return false;
-    const proto = Object.getPrototypeOf(value) as object | null;
-    return proto === Object.prototype || proto === null;
-}
-
-/**
- * Replaces every sensitive value in one string. The function never throws
- * and never returns a string longer than the input plus the tags.
- */
-export function redactString(text: string, options: RedactOptions = {}): string {
-    const compiled = compile(options.patterns ?? defaultPatterns);
+/** Runs every compiled pattern over one string. */
+function runString(
+    text: string,
+    compiled: readonly CompiledPattern[],
+    replacement: Replacement | undefined,
+): string {
     let result = text;
     for (const entry of compiled) {
         if (result.length === 0) break;
-        result = redactWithPattern(result, entry, options.replacement ?? defaultReplacement);
+        result = redactWithPattern(result, entry, replacement);
     }
     return result;
 }
 
 /**
- * Returns a redacted copy of any JSON-compatible value. The source value is
- * never mutated. Strings and nested numbers are inspected; every other
- * value passes through unchanged. Cycles are broken by keeping a reference
- * already visited as-is.
+ * Narrowed view of a value created by object literal syntax or
+ * `JSON.parse`. Class instances, dates and boxes pass the negative check
+ * and are left alone by every walker in this package.
  */
-export function redactObject<T>(value: T, options: RedactOptions = {}): T {
-    const compiled = compile(options.patterns ?? defaultPatterns);
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null) return false;
+    const proto = Object.getPrototypeOf(value) as object | null;
+    return proto === Object.prototype || proto === null;
+}
+
+/** Runs every compiled pattern over one JSON-compatible value. */
+function runObject<T>(
+    value: T,
+    compiled: readonly CompiledPattern[],
+    replacement: Replacement | undefined,
+): T {
     const numeric = compiled.filter((entry) => entry.pattern.numeric === true);
-    const replacement = options.replacement ?? defaultReplacement;
 
     const walk = (input: unknown, seen: WeakSet<object>): unknown => {
-        if (typeof input === 'string') return redactString(input, options);
+        if (typeof input === 'string') return runString(input, compiled, replacement);
         if (typeof input === 'number' && Number.isFinite(input)) {
             const text = String(input);
             for (const entry of numeric) {
@@ -112,7 +114,28 @@ export function redactObject<T>(value: T, options: RedactOptions = {}): T {
         return input;
     };
 
+    // The walker preserves the JSON shape of T (same keys, arrays and
+    // leaves), so this cast is a boundary between the dynamically walked
+    // structure and the statically known input type, not a loss of safety.
     return walk(value, new WeakSet()) as T;
+}
+
+/**
+ * Replaces every sensitive value in one string. The function never throws
+ * and never returns a string longer than the input plus the tags.
+ */
+export function redactString(text: string, options: RedactOptions = {}): string {
+    return runString(text, compile(options.patterns ?? defaultPatterns), options.replacement);
+}
+
+/**
+ * Returns a redacted copy of any JSON-compatible value. The source value is
+ * never mutated. Strings and nested numbers are inspected; every other
+ * value passes through unchanged. Cycles are broken by keeping a reference
+ * already visited as-is.
+ */
+export function redactObject<T>(value: T, options: RedactOptions = {}): T {
+    return runObject(value, compile(options.patterns ?? defaultPatterns), options.replacement);
 }
 
 /** A reusable redactor built once from one set of options. */
@@ -130,8 +153,8 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
     const compiled = compile(options.patterns ?? defaultPatterns);
     const names = compiled.map((entry) => entry.pattern.name);
     return {
-        redactString: (text) => redactString(text, options),
-        redactObject: <T>(value: T) => redactObject(value, options),
+        redactString: (text) => runString(text, compiled, options.replacement),
+        redactObject: <T>(value: T) => runObject(value, compiled, options.replacement),
         patternNames: () => [...names],
     };
 }

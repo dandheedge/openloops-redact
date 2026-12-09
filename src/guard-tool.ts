@@ -1,4 +1,5 @@
 import { Tool, type BaseParams } from 'openloops/tools';
+import { isPlainObject } from './redact.js';
 
 /**
  * A content rule for {@link guardTool}. A rule that checks `args` blocks
@@ -34,7 +35,11 @@ function replaceAll(text: string, regex: RegExp, tag: string): string {
     return text.replace(re, () => tag);
 }
 
-function applyOutputRules(value: unknown, rules: readonly GuardRule[]): unknown {
+function applyOutputRules(
+    value: unknown,
+    rules: readonly GuardRule[],
+    seen: WeakSet<object>,
+): unknown {
     if (typeof value === 'string') {
         let out = value;
         for (const rule of rules) {
@@ -42,11 +47,17 @@ function applyOutputRules(value: unknown, rules: readonly GuardRule[]): unknown 
         }
         return out;
     }
-    if (Array.isArray(value)) return value.map((item) => applyOutputRules(item, rules));
-    if (typeof value === 'object' && value !== null) {
+    if (Array.isArray(value)) {
+        if (seen.has(value)) return value;
+        seen.add(value);
+        return value.map((item) => applyOutputRules(item, rules, seen));
+    }
+    if (isPlainObject(value)) {
+        if (seen.has(value)) return value;
+        seen.add(value);
         const out: Record<string, unknown> = {};
         for (const key of Object.keys(value)) {
-            out[key] = applyOutputRules((value as Record<string, unknown>)[key], rules);
+            out[key] = applyOutputRules(value[key], rules, seen);
         }
         return out;
     }
@@ -82,7 +93,7 @@ export function guardTool(tool: Tool, rules: readonly GuardRule[]): Tool {
                 }
             }
             const result = await tool.run(params);
-            return { data: applyOutputRules(result.data, outputRules) };
+            return { data: applyOutputRules(result.data, outputRules, new WeakSet()) };
         },
     });
 }
