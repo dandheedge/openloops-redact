@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed: `guardTool` output rules copied class instances into plain records, losing data, and hung on cyclic output. They now walk plain objects and arrays only, with cycle protection.
+- Fixed: `createRedactor` recompiled its patterns on every call. It now compiles once and reuses the compiled set, including for nested strings in `redactObject`.
+- First release published from GitHub Actions with npm provenance.
+
 ## 0.1.0
 
 First release.
