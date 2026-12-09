@@ -38,10 +38,10 @@ jobs:
             # --ignore-scripts skips prepack, which would rebuild dist.
             # The build step above already produced the artifact that the
             # gates verified, and this publishes exactly that tarball.
+            # Authentication is pure OIDC trusted publishing: no token
+            # secret, no OTP, provenance signed from the id token.
             - name: Publish to npm with provenance
               run: npm publish --provenance --ignore-scripts
-              env:
-                  NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
 
             - name: Create GitHub release
               env:
