@@ -1,6 +1,6 @@
 {
     "name": "openloops-redact",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "PII, secret and injection protection for openloops agents: redaction, input guards and content rules for tool arguments and outputs",
     "keywords": [
         "openloops",
