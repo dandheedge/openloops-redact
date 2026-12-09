@@ -30,6 +30,11 @@ jobs:
 
             - run: npm run build
 
+            # Node 22 bundles npm 10, which cannot authenticate through
+            # OIDC trusted publishing. npm 11.5 or newer is required.
+            - name: Upgrade npm for trusted publishing
+              run: npm install -g npm@11
+
             - name: Publish to npm with provenance
               run: npm publish --provenance
 
